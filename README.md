@@ -1,0 +1,53 @@
+# Los MANGOS Racing · Relay 0.2
+
+O servidor aceita até quatro pilotos por sala e usa uma única porta HTTP e WebSocket. Os códigos são temporários. Reiniciar o serviço encerra as salas.
+
+## Rodar no PC
+
+Instale Node.js 20 ou superior com npm. Na raiz do projeto, execute
+
+```sh
+cd server
+npm ci
+npm test
+npm start
+```
+
+No PowerShell com scripts bloqueados, use `npm.cmd` no lugar de `npm`. Verifique [a saúde do servidor local](http://127.0.0.1:8080/health). A resposta contém `ok` e o número de salas. O serviço escuta em `0.0.0.0` por padrão e usa `PORT` ou 8080. Para restringir um teste ao PC, defina `HOST=127.0.0.1`.
+
+- **No próprio PC**, use `ws://127.0.0.1:8080` em Multiplayer Online → Servidor.
+- **Na mesma rede Wi-Fi**, use o IPv4 do PC mostrado por `ipconfig`, por exemplo `ws://192.168.1.20:8080`. Permita a porta TCP do relay apenas na rede privada desejada. O endereço 127.0.0.1 no celular aponta para o próprio celular.
+- **Em redes diferentes ou 4G/5G**, use a mesma URL pública `wss://` nos dois aparelhos. Deixe a terminação TLS com o provedor e use o endereço público sem `/health`. O preset Android na raiz habilita INTERNET.
+
+A primeira pessoa cria a sala e compartilha o código de quatro letras. As outras escolhem Entrar na sala. O anfitrião pode ligar ou desligar os bots. O cliente mede o tempo de ida e volta e usa o relógio do relay para a largada. Se a conexão inicial falhar, o jogo tenta outra vez. Depois de uma queda, entre novamente pelo menu. Uma corrida em andamento não aceita novos participantes.
+
+## Publicar com o plano gratuito
+
+Envie apenas o conteúdo desta pasta, incluindo `package-lock.json`, para um repositório próprio ou configure a pasta de trabalho como `server` se conectar o repositório do jogo. Não envie `node_modules`. Use **uma instância** e mantenha a mesma versão do protocolo em todos os clientes. As salas ficam na memória de um processo. Não configure HOST como localhost na nuvem.
+
+### Render
+
+1. No painel, crie um **Web Service**, conecte o repositório e escolha Node.
+2. Use `npm ci` para o build e `npm start` para a inicialização. Deixe o Render definir PORT. Configure `/health` como caminho de verificação.
+3. Selecione **Free**, publique e verifique `https://seu-servico.onrender.com/health`. No jogo use `wss://seu-servico.onrender.com`.
+
+O serviço gratuito pode hibernar após inatividade. Se necessário, abra a verificação de saúde e aguarde o serviço acordar antes de criar a sala. Consulte as [condições do Render Free](https://render.com/docs/free) e o [guia de WebSocket do Render](https://render.com/docs/websocket).
+
+### Koyeb
+
+1. Crie um **Web Service** a partir do repositório Git. Selecione o buildpack Node.js e o comando de execução `npm start`.
+2. Selecione a instância **Free** em uma região disponível. Configure PORT como `8080`, exponha a porta HTTP 8080 na rota `/` e use `/health` na verificação HTTP.
+3. Após a publicação, teste `https://seu-dominio.koyeb.app/health`. Cole o domínio que recebeu no jogo com o prefixo `wss://`.
+
+Confira a [disponibilidade e os limites da instância gratuita da Koyeb](https://www.koyeb.com/docs/reference/instances#free-instances) antes de publicar. Estes planos servem para testes e podem sofrer interrupções.
+
+## Validar usando apenas uma janela 3D
+
+`npm test` inicia um relay efêmero em loopback, verifica saúde, criação, limites, escolha, comandos exclusivos do anfitrião, isolamento, mensagens de corrida, resultados, revanche e limpeza. Encerra os sockets ao sair.
+
+Para o teste integrado, mantenha o relay de `npm start` aberto e use outro terminal nesta pasta. Abra somente uma partida pelo Godot AI MCP, a 1280×720, com V-Sync, 60 FPS e qualidade Baixo.
+
+- Para testar como anfitrião, crie a sala no jogo e rode `npm run fake -- MANG`, substituindo MANG pelo código real. Luna escolhe Yank, acompanha o piloto na reta e solicita o poder recebido. Confira largada, nomes, snapshots e bots.
+- Para testar como convidado, rode `npm run fake -- --host` e entre no código mostrado pelo Node. Luna desliga os bots e inicia após 16 s. O script simula um voo, concede um item e encerra a sala para verificar o aviso de desconexão.
+
+O cliente de teste usa a variável RELAY ou o endereço local padrão. É uma simulação curta da reta, sem física própria. Pare o jogo pelo MCP e encerre os terminais com Ctrl+C assim que terminar. O servidor não possui contas ou proteção contra trapaças de movimento. O código da sala permite acesso a quem o conhecer.

@@ -1,0 +1,168 @@
+'use strict'
+const { createServer } = require('node:http')
+const { randomInt } = require('node:crypto')
+const { WebSocketServer, WebSocket } = require('ws')
+
+const powers = ['', 'giant', 'gas', 'flight', 'nitro', 'shield']
+const racerOK = n => Number.isInteger(n) && n >= 0 && n < 3
+const frameOK = f => Array.isArray(f) && f.length === 16 &&
+  f.every((x, i) => i === 9 ? powers.includes(x) : Number.isFinite(x) && Math.abs(x) <= 1e5) &&
+  Math.abs(f[4]) <= 100 && Math.abs(f[5]) <= 1 && Math.abs(f[6]) <= 1 &&
+  f[13] >= 1 && f[13] <= 1.8
+
+function createRelay() {
+  const rooms = new Map()
+  const http = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    if (req.url === '/health') return res.end(JSON.stringify({ ok: true, rooms: rooms.size }))
+    res.writeHead(404).end('{}')
+  })
+  const wss = new WebSocketServer({ server: http, maxPayload: 16384, perMessageDeflate: false })
+  let nextId = 1
+
+  function send(p, data) {
+    if (p.readyState !== WebSocket.OPEN) return
+    if (p.bufferedAmount > 262144) return p.terminate()
+    p.send(JSON.stringify(data))
+  }
+  function broadcast(room, data, except) {
+    for (const p of room.peers) if (p !== except) send(p, data)
+  }
+  function lobby(room) {
+    const players = [...room.peers].map(({ id, nick, racer }) => ({ id, nick, racer }))
+    for (const p of room.peers) send(p, {
+      type: 'room', code: room.code, self: p.id, host: room.host.id, fill: room.fill, players
+    })
+  }
+  function leave(p) {
+    const room = p.room
+    if (!room) return
+    p.room = null
+    room.peers.delete(p)
+    if (room.host === p) {
+      rooms.delete(room.code)
+      for (const client of room.peers) {
+        client.room = null
+        send(client, { type: 'closed', message: 'O anfitrião saiu. A sala foi encerrada.' })
+      }
+      room.peers.clear()
+    } else if (room.phase === 'lobby') lobby(room)
+    else broadcast(room, { type: 'left', id: p.id })
+  }
+
+  function receive(p, m) {
+    const fail = message => send(p, { type: 'error', message })
+    if (!m || typeof m.type !== 'string') return
+    if (m.type === 'ping' && Number.isFinite(m.time))
+      return send(p, { type: 'pong', time: m.time, now: Date.now() })
+    if (m.type === 'leave') return leave(p)
+    if (m.type === 'create_room' || m.type === 'join_room') {
+      if (p.room) return fail('Você já está em uma sala.')
+      const nick = typeof m.nick === 'string' ? m.nick.trim() : ''
+      if (!nick || [...nick].length > 16 || /[\x00-\x1f\x7f]/.test(nick)) return fail('Informe um apelido de até 16 caracteres.')
+      let room = rooms.get(m.code)
+      if (m.type === 'create_room') {
+        let code
+        do { code = Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join('') } while (rooms.has(code))
+        room = { code, host: p, phase: 'lobby', fill: true, peers: new Set(), round: 0 }
+        rooms.set(code, room)
+      }
+      if (!room) return fail('Sala não encontrada. Confira o código.')
+      if (room.phase !== 'lobby') return fail('A corrida já começou. Aguarde a próxima.')
+      if (room.peers.size >= 4) return fail('Sala cheia. O limite é de 4 pilotos.')
+      p.room = room
+      p.racer = racerOK(m.racer) ? m.racer : 0
+      p.nick = nick
+      room.peers.add(p)
+      return lobby(room)
+    }
+
+    const r = p.room
+    if (!r) return fail('Entre em uma sala primeiro.')
+    const host = p === r.host
+    if (r.phase === 'lobby') {
+      if (m.type === 'choose' && racerOK(m.racer)) p.racer = m.racer
+      else if (host && m.type === 'fill' && typeof m.fill === 'boolean') r.fill = m.fill
+      else if (host && m.type === 'start') {
+        const grid = [...r.peers].map(({ id, nick, racer }) => ({ id, nick, racer }))
+        r.bots = new Set()
+        while (r.fill && grid.length < 4) {
+          const id = -(r.bots.size + 1)
+          const racer = [0, 1, 2].find(i => !grid.some(g => g.racer === i)) ?? (grid.length % 3)
+          grid.push({ id, nick: ['BIG', 'Miguelleao2021', 'Yank'][racer] + ' CPU', racer })
+          r.bots.add(id)
+        }
+        r.phase = 'race'
+        r.round++
+        r.startAt = Date.now() + 4000
+        return broadcast(r, { type: 'start', grid, round: r.round, at: r.startAt })
+      } else return
+      return lobby(r)
+    }
+
+    if (m.round !== r.round) return
+    if (host && m.type === 'return_lobby' && r.phase === 'result') {
+      r.phase = 'lobby'
+      return lobby(r)
+    }
+    if (r.phase !== 'race') return
+    if (m.type === 'snapshot' && frameOK(m.frame)) {
+      const bots = []
+      if (host && Array.isArray(m.bots)) {
+        for (const pair of m.bots.slice(0, 3))
+          if (Array.isArray(pair) && r.bots.has(pair[0]) && frameOK(pair[1])) bots.push(pair)
+      }
+      return broadcast(r, { type: 'snapshot', id: p.id, frame: m.frame, bots, time: Date.now() }, p)
+    }
+    if (m.type === 'use' && !host) return send(r.host, { type: 'use', id: p.id })
+    if (!host) return
+    // Only the host owns pickups, collisions, finish times and results.
+    if (m.type === 'cube' && powers.includes(m.item) && Number.isInteger(m.slot))
+      broadcast(r, { type: 'cube', id: m.id, slot: m.slot, item: m.item }, p)
+    if (m.type === 'power' && powers.includes(m.item))
+      broadcast(r, { type: 'power', id: m.id, item: m.item }, p)
+    if (m.type === 'hit' && Number.isFinite(m.x) && Number.isFinite(m.z))
+      for (const client of r.peers) if (m.id === client.id)
+        send(client, { type: 'hit', x: m.x, z: m.z, smash: !!m.smash })
+    if (m.type === 'finish' && Number.isFinite(m.seconds))
+      broadcast(r, { type: 'finish', id: m.id, seconds: m.seconds }, p)
+    if (m.type === 'results' && Array.isArray(m.times) && m.times.length <= 4 &&
+      m.times.every(t => Array.isArray(t) && t.length === 3 && t.every(Number.isFinite))) {
+      r.phase = 'result'
+      broadcast(r, { type: 'results', times: m.times }, p)
+    }
+  }
+
+  wss.on('connection', p => {
+    p.id = nextId++
+    p.alive = true
+    p.on('pong', () => { p.alive = true })
+    p.on('error', () => p.terminate())
+    p.once('close', () => leave(p))
+    let budget = 90
+    let last = Date.now()
+    p.on('message', (data, binary) => {
+      const now = Date.now()
+      budget = Math.min(90, budget + (now - last) * 0.06)
+      last = now
+      if (--budget < 0 || binary) return p.close(1008)
+      let msg
+      try { msg = JSON.parse(data) } catch { return p.close(1007) }
+      receive(p, msg)
+    })
+  })
+  const heartbeat = setInterval(() => {
+    for (const p of wss.clients) {
+      if (!p.alive) p.terminate()
+      else { p.alive = false; p.ping() }
+    }
+  }, 10000)
+  heartbeat.unref()
+  http.once('close', () => clearInterval(heartbeat))
+  return http
+}
+module.exports = { createRelay }
+if (require.main === module) {
+  const port = Number(process.env.PORT || 8080)
+  createRelay().listen(port, process.env.HOST || '0.0.0.0', () => console.log('Relay ativo na porta', port))
+}
