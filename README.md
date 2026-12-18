@@ -1,8 +1,8 @@
-# Los MANGOS Racing · Relay 0.3
+# Los MANGOS Racing · Relay 0.4
 
 O servidor aceita até oito pilotos por sala e usa uma única porta HTTP e WebSocket. Os códigos são temporários. Reiniciar o serviço encerra as salas.
 
-O jogo já usa `wss://los-mangos-relay.onrender.com` no PC e no Android. Para jogar nesse servidor, basta abrir **Multiplayer Online** e criar ou entrar em uma sala. As instruções abaixo são para quem quer executar seu próprio relay ou testar localmente. Use **Multiplayer Online → Avançado → Restaurar padrão** para voltar ao servidor do jogo.
+O jogo já usa `wss://los-mangos-relay.onrender.com` no PC e no Android. O serviço precisa estar na mesma versão do protocolo que o jogo. Se aparecer “Relay incompatível”, atualize o serviço antes de criar a sala. As instruções abaixo são para quem quer executar seu próprio relay ou testar localmente. Use **Multiplayer Online → Avançado → Restaurar padrão** para voltar ao servidor do jogo.
 
 ## Rodar no PC
 
@@ -21,7 +21,7 @@ No PowerShell com scripts bloqueados, use `npm.cmd` no lugar de `npm`. Verifique
 - **Na mesma rede Wi-Fi**, use o IPv4 do PC mostrado por `ipconfig`, por exemplo `ws://192.168.1.20:8080`. Permita a porta TCP do relay apenas na rede privada desejada. O endereço 127.0.0.1 no celular aponta para o próprio celular.
 - **Em redes diferentes ou 4G/5G**, use a mesma URL pública `wss://` nos dois aparelhos. Deixe a terminação TLS com o provedor e use o endereço público sem `/health`. O preset Android na raiz habilita INTERNET.
 
-A primeira pessoa cria a sala e compartilha o código de quatro letras. As outras escolhem Entrar na sala. O anfitrião pode ligar ou desligar os bots. A sala permite repetidos por padrão. Desligar essa opção limita a sala aos seis modelos e exige escolhas distintas. Os bots respeitam o limite exibido. O cliente mede o tempo de ida e volta e usa o relógio do relay para a largada. O jogo mantém uma única tentativa de conexão por vez e tenta novamente em caso de falha até o limite total de 75 segundos. Depois de uma queda, entre novamente pelo menu. Uma corrida em andamento não aceita novos participantes.
+A primeira pessoa cria a sala e compartilha o código de quatro letras. As outras escolhem Entrar na sala. O anfitrião pode ligar ou desligar os bots. O anfitrião escolhe a pista e a regra de pilotos. A sala permite repetidos por padrão. Desligar essa opção limita a sala aos seis modelos e exige escolhas distintas. Os bots respeitam o limite exibido. O cliente mede o tempo de ida e volta e usa o relógio do relay para a largada. O jogo mantém uma única tentativa de conexão por vez e tenta novamente em caso de falha até o limite total de 75 segundos. Depois de uma queda, entre novamente pelo menu. Uma corrida em andamento não aceita novos participantes.
 
 ## Publicar com o plano gratuito
 
@@ -54,8 +54,12 @@ Para o teste integrado local, escolha `ws://127.0.0.1:8080` em **Avançado → S
 
 O cliente de teste usa a variável RELAY ou o endereço local padrão. É uma simulação curta da reta, sem física própria. Pare o jogo pelo MCP e encerre os terminais com Ctrl+C assim que terminar. O servidor não possui contas ou proteção contra trapaças de movimento. O código da sala permite acesso a quem o conhecer.
 
-## Protocolo 0.3
+## Atualização para o protocolo 0.4
 
-Atualize o Relay e os clientes juntos. A ordem de `racers` acompanha `RacerData.roster_index`. O anfitrião altera `allow_duplicates` com a mensagem do mesmo nome e um campo booleano. Uma resposta `notice` mantém a conexão. A sala divulga a regra com cada atualização de `room`.
+O relay lê o índice, o nome e a habilidade de cada recurso em `../data/racers/`. Na distribuição independente, usa `roster.json`. Após mudar o elenco, execute `node catalog.js` dentro de `server/` no projeto completo e depois `npm test`. Inclua o manifesto e `catalog.js` na publicação.
 
-Os clientes enviam 15 snapshots por segundo. Cada quadro mantém 16 valores e usa o último para os segundos restantes da queda de açúcar. Só o anfitrião envia quadros de bots. Cada ativação de `tax` aplica o efeito em todos os rivais a partir de uma única mensagem de poder. Para cada `slick`, o anfitrião transmite uma chave, o autor e a pose de solo (posição e normal). A retirada usa a mesma chave, sem pose, com o ID da vítima ou zero em caso de expiração. Há no máximo 12 poças por rodada.
+As mensagens `room` incluem `roster_size`, `allow_duplicates` e `track_id`. Somente o anfitrião pode alterar a regra de pilotos ou enviar `track`. A mensagem `start` confirma `lua_europa` ou `cidade_alagada` para toda a sala. Ao desativar repetidos, a primeira escolha é mantida e as cópias recebem pilotos livres. Acima de seis humanos a mudança fica bloqueada até haver vagas.
+
+Cada cliente envia 15 snapshots por segundo. O quadro de 17 campos termina com a duração restante do salto na rampa. Só o anfitrião envia os bots e decide o resultado dos itens. Um convidado pede a ativação com `use`. A mensagem `power` traz o alvo e a chave do míssil ou o saldo do turbo triplo. Os eventos `effect` resolvem impacto, bloqueio, erro de alvo, EMP e Taxxad. O evento `slick` cria a poça com uma pose e a remove pela chave. O consumo do escudo é sincronizado separadamente, mesmo em caso de óleo.
+
+Para repetir a verificação sem processos simultâneos, rode `npm test` e aguarde o encerramento. No projeto completo, a variável de ambiente `MANGOS_RECORD=1` ativa também a gravação de `tests/relay_04.json`. O código da sala e o horário de largada são normalizados. Depois execute a cena `res://tests/arcade_04.tscn` no Godot AI MCP. A cena reproduz a comunicação gravada, testa a pista e encerra a partida.

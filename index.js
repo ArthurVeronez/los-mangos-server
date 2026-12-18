@@ -4,13 +4,14 @@ const { randomInt } = require('node:crypto')
 const { WebSocketServer, WebSocket } = require('ws')
 
 const CAPACITY = 8
-// Matches RacerData.roster_index, independent of resource filenames.
-const racers = ['BIG', 'Miguelleao2021', 'Yank', 'Paul Blart', 'Jacob', 'Kuji']
-const powers = ['', 'giant', 'gas', 'flight', 'nitro', 'shield', 'sugar', 'oil', 'tax']
+const catalog = require('./catalog')
+const racers = catalog.map(p => p.name)
+const tracks = ['lua_europa', 'cidade_alagada']
+const powers = ['', ...catalog.map(p => p.power), 'nitro', 'shield', 'missile', 'emp', 'triple']
 const roomLimit = room => room.allow_duplicates ? CAPACITY : racers.length
 const firstFree = players => racers.findIndex((_, i) => !players.some(g => g.racer === i))
 const racerOK = n => Number.isInteger(n) && n >= 0 && n < racers.length
-const frameOK = f => Array.isArray(f) && f.length === 16 &&
+const frameOK = f => Array.isArray(f) && (f.length === 16 || (f.length === 17 && f[16] >= 0 && f[16] <= 1)) &&
   f.every((x, i) => i === 9 ? powers.includes(x) : Number.isFinite(x) && Math.abs(x) <= 1e5) &&
   Math.abs(f[4]) <= 100 && Math.abs(f[5]) <= 1 && Math.abs(f[6]) <= 1 &&
   f[13] >= 1 && f[13] <= 1.8
@@ -37,7 +38,7 @@ function createRelay() {
     const players = [...room.peers].map(({ id, nick, racer }) => ({ id, nick, racer }))
     for (const p of room.peers) send(p, {
       type: 'room', code: room.code, self: p.id, host: room.host.id, fill: room.fill, players,
-      allow_duplicates: room.allow_duplicates
+      allow_duplicates: room.allow_duplicates, track_id: room.track_id, roster_size: racers.length
     })
   }
   function leave(p) {
@@ -71,7 +72,8 @@ function createRelay() {
       if (m.type === 'create_room') {
         let code
         do { code = Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join('') } while (rooms.has(code))
-        room = { code, host: p, phase: 'lobby', fill: true, allow_duplicates: true, peers: new Set(), round: 0 }
+        room = { code, host: p, phase: 'lobby', fill: true, allow_duplicates: true,
+          track_id: tracks.includes(m.track_id) ? m.track_id : tracks[0], peers: new Set(), round: 0 }
         rooms.set(code, room)
       }
       if (!room) return fail('Sala não encontrada. Confira o código.')
@@ -103,9 +105,26 @@ function createRelay() {
       } else if (host && m.type === 'allow_duplicates' && typeof m.allow_duplicates === 'boolean') {
         if (!m.allow_duplicates && r.peers.size > racers.length)
           return notice('Com mais de 6 jogadores, mantenha os repetidos.')
-        if (!m.allow_duplicates && new Set([...r.peers].map(g => g.racer)).size !== r.peers.size)
-          return notice('Escolham pilotos diferentes antes de bloquear repetidos.')
+        // Preserve the first pick. Move later duplicates to a free driver and tell them.
+        const seated = []
+        const moved = []
+        if (!m.allow_duplicates) {
+          for (const client of r.peers) {
+            if (seated.some(other => other.racer === client.racer)) {
+              client.racer = firstFree([...r.peers])
+              moved.push(client)
+            }
+            seated.push(client)
+          }
+        }
         r.allow_duplicates = m.allow_duplicates
+        lobby(r)
+        for (const client of moved)
+          send(client, { type: 'notice', message: 'Sem repetidos. Seu piloto agora é ' + racers[client.racer] + '.' })
+        if (moved.length) notice('Pilotos repetidos foram trocados por pilotos livres.')
+        return
+      } else if (host && m.type === 'track' && tracks.includes(m.track_id)) {
+        r.track_id = m.track_id
       } else if (host && m.type === 'fill' && typeof m.fill === 'boolean') r.fill = m.fill
       else if (host && m.type === 'start') {
         const grid = [...r.peers].map(({ id, nick, racer }) => ({ id, nick, racer }))
@@ -121,7 +140,7 @@ function createRelay() {
         r.phase = 'race'
         r.round++
         r.startAt = Date.now() + 4000
-        return broadcast(r, { type: 'start', grid, round: r.round, at: r.startAt })
+        return broadcast(r, { type: 'start', grid, round: r.round, at: r.startAt, track_id: r.track_id })
       } else return
       return lobby(r)
     }
@@ -158,8 +177,27 @@ function createRelay() {
     // Only the host owns pickups, collisions, finish times and results.
     if (m.type === 'cube' && powers.includes(m.item) && Number.isInteger(m.slot))
       broadcast(r, { type: 'cube', id: m.id, slot: m.slot, item: m.item }, p)
-    if (m.type === 'power' && powers.includes(m.item))
-      broadcast(r, { type: 'power', id: m.id, item: m.item }, p)
+    if (m.type === 'power' && participant(m.id) && m.item && powers.includes(m.item)) {
+      const event = { type: 'power', id: m.id, item: m.item }
+      if (m.item === 'missile') {
+        if (!Number.isSafeInteger(m.key) || m.key <= 0) return
+        event.key = m.key
+        event.target = participant(m.target) && m.target !== m.id ? m.target : 0
+      }
+      if (m.item === 'triple') {
+        if (![0, 1, 2].includes(m.charges)) return
+        event.charges = m.charges
+      }
+      return broadcast(r, event, p)
+    }
+    if (m.type === 'effect' && ['tax', 'emp', 'impact', 'block', 'miss'].includes(m.kind)) {
+      if (m.kind !== 'miss' && !participant(m.id)) return
+      if (m.kind === 'emp' && ![m.x, m.z].every(v => Number.isFinite(v) && Math.abs(v) <= 1)) return
+      const event = { type: 'effect', kind: m.kind, id: m.kind === 'miss' ? 0 : m.id }
+      if (m.kind === 'emp') Object.assign(event, { x: m.x, z: m.z })
+      if (Number.isSafeInteger(m.key) && m.key > 0) event.key = m.key
+      return broadcast(r, event, p)
+    }
     if (m.type === 'hit' && Number.isFinite(m.x) && Number.isFinite(m.z))
       for (const client of r.peers) if (m.id === client.id)
         send(client, { type: 'hit', x: m.x, z: m.z, smash: !!m.smash })

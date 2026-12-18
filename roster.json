@@ -1,0 +1,32 @@
+[
+  {
+    "id": 0,
+    "name": "BIG",
+    "power": "giant"
+  },
+  {
+    "id": 1,
+    "name": "Miguelleao2021",
+    "power": "gas"
+  },
+  {
+    "id": 2,
+    "name": "Yank",
+    "power": "flight"
+  },
+  {
+    "id": 3,
+    "name": "Paul Blart",
+    "power": "sugar"
+  },
+  {
+    "id": 4,
+    "name": "Jacob",
+    "power": "oil"
+  },
+  {
+    "id": 5,
+    "name": "Kuji",
+    "power": "tax"
+  }
+]
