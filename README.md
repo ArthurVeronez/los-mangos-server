@@ -1,6 +1,8 @@
-# Los MANGOS Racing · Relay 0.2
+# Los MANGOS Racing · Relay 0.3
 
-O servidor aceita até quatro pilotos por sala e usa uma única porta HTTP e WebSocket. Os códigos são temporários. Reiniciar o serviço encerra as salas.
+O servidor aceita até oito pilotos por sala e usa uma única porta HTTP e WebSocket. Os códigos são temporários. Reiniciar o serviço encerra as salas.
+
+O jogo já usa `wss://los-mangos-relay.onrender.com` no PC e no Android. Para jogar nesse servidor, basta abrir **Multiplayer Online** e criar ou entrar em uma sala. As instruções abaixo são para quem quer executar seu próprio relay ou testar localmente. Use **Multiplayer Online → Avançado → Restaurar padrão** para voltar ao servidor do jogo.
 
 ## Rodar no PC
 
@@ -15,11 +17,11 @@ npm start
 
 No PowerShell com scripts bloqueados, use `npm.cmd` no lugar de `npm`. Verifique [a saúde do servidor local](http://127.0.0.1:8080/health). A resposta contém `ok` e o número de salas. O serviço escuta em `0.0.0.0` por padrão e usa `PORT` ou 8080. Para restringir um teste ao PC, defina `HOST=127.0.0.1`.
 
-- **No próprio PC**, use `ws://127.0.0.1:8080` em Multiplayer Online → Servidor.
+- **No próprio PC**, use `ws://127.0.0.1:8080` em **Multiplayer Online → Avançado → Servidor**.
 - **Na mesma rede Wi-Fi**, use o IPv4 do PC mostrado por `ipconfig`, por exemplo `ws://192.168.1.20:8080`. Permita a porta TCP do relay apenas na rede privada desejada. O endereço 127.0.0.1 no celular aponta para o próprio celular.
 - **Em redes diferentes ou 4G/5G**, use a mesma URL pública `wss://` nos dois aparelhos. Deixe a terminação TLS com o provedor e use o endereço público sem `/health`. O preset Android na raiz habilita INTERNET.
 
-A primeira pessoa cria a sala e compartilha o código de quatro letras. As outras escolhem Entrar na sala. O anfitrião pode ligar ou desligar os bots. O cliente mede o tempo de ida e volta e usa o relógio do relay para a largada. Se a conexão inicial falhar, o jogo tenta outra vez. Depois de uma queda, entre novamente pelo menu. Uma corrida em andamento não aceita novos participantes.
+A primeira pessoa cria a sala e compartilha o código de quatro letras. As outras escolhem Entrar na sala. O anfitrião pode ligar ou desligar os bots. A sala permite repetidos por padrão. Desligar essa opção limita a sala aos seis modelos e exige escolhas distintas. Os bots respeitam o limite exibido. O cliente mede o tempo de ida e volta e usa o relógio do relay para a largada. O jogo mantém uma única tentativa de conexão por vez e tenta novamente em caso de falha até o limite total de 75 segundos. Depois de uma queda, entre novamente pelo menu. Uma corrida em andamento não aceita novos participantes.
 
 ## Publicar com o plano gratuito
 
@@ -31,7 +33,7 @@ Envie apenas o conteúdo desta pasta, incluindo `package-lock.json`, para um rep
 2. Use `npm ci` para o build e `npm start` para a inicialização. Deixe o Render definir PORT. Configure `/health` como caminho de verificação.
 3. Selecione **Free**, publique e verifique `https://seu-servico.onrender.com/health`. No jogo use `wss://seu-servico.onrender.com`.
 
-O serviço gratuito pode hibernar após inatividade. Se necessário, abra a verificação de saúde e aguarde o serviço acordar antes de criar a sala. Consulte as [condições do Render Free](https://render.com/docs/free) e o [guia de WebSocket do Render](https://render.com/docs/websocket).
+O serviço gratuito pode hibernar após inatividade. O jogo aguarda a ativação ao criar ou entrar em uma sala. Consulte as [condições do Render Free](https://render.com/docs/free) e o [guia de WebSocket do Render](https://render.com/docs/websocket).
 
 ### Koyeb
 
@@ -45,9 +47,15 @@ Confira a [disponibilidade e os limites da instância gratuita da Koyeb](https:/
 
 `npm test` inicia um relay efêmero em loopback, verifica saúde, criação, limites, escolha, comandos exclusivos do anfitrião, isolamento, mensagens de corrida, resultados, revanche e limpeza. Encerra os sockets ao sair.
 
-Para o teste integrado, mantenha o relay de `npm start` aberto e use outro terminal nesta pasta. Abra somente uma partida pelo Godot AI MCP, a 1280×720, com V-Sync, 60 FPS e qualidade Baixo.
+Para o teste integrado local, escolha `ws://127.0.0.1:8080` em **Avançado → Servidor**, mantenha o relay de `npm start` aberto e use outro terminal nesta pasta. Abra somente uma partida pelo Godot AI MCP, a 1280×720, com V-Sync, 60 FPS e qualidade Baixo.
 
 - Para testar como anfitrião, crie a sala no jogo e rode `npm run fake -- MANG`, substituindo MANG pelo código real. Luna escolhe Yank, acompanha o piloto na reta e solicita o poder recebido. Confira largada, nomes, snapshots e bots.
 - Para testar como convidado, rode `npm run fake -- --host` e entre no código mostrado pelo Node. Luna desliga os bots e inicia após 16 s. O script simula um voo, concede um item e encerra a sala para verificar o aviso de desconexão.
 
 O cliente de teste usa a variável RELAY ou o endereço local padrão. É uma simulação curta da reta, sem física própria. Pare o jogo pelo MCP e encerre os terminais com Ctrl+C assim que terminar. O servidor não possui contas ou proteção contra trapaças de movimento. O código da sala permite acesso a quem o conhecer.
+
+## Protocolo 0.3
+
+Atualize o Relay e os clientes juntos. A ordem de `racers` acompanha `RacerData.roster_index`. O anfitrião altera `allow_duplicates` com a mensagem do mesmo nome e um campo booleano. Uma resposta `notice` mantém a conexão. A sala divulga a regra com cada atualização de `room`.
+
+Os clientes enviam 15 snapshots por segundo. Cada quadro mantém 16 valores e usa o último para os segundos restantes da queda de açúcar. Só o anfitrião envia quadros de bots. Cada ativação de `tax` aplica o efeito em todos os rivais a partir de uma única mensagem de poder. Para cada `slick`, o anfitrião transmite uma chave, o autor e a pose de solo (posição e normal). A retirada usa a mesma chave, sem pose, com o ID da vítima ou zero em caso de expiração. Há no máximo 12 poças por rodada.
