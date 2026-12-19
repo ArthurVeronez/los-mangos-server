@@ -17,6 +17,9 @@ function readCatalog() {
   if (!pilots.length || pilots.some((p, i) => p.id !== i)) throw Error('Índices de pilotos inconsistentes')
   return pilots
 }
-module.exports = readCatalog()
+const racers = readCatalog()
+const tracks = ['lua_europa', 'cidade_alagada', 'andares_isaac']
+const protocol = '0.5'
+module.exports = { racers, tracks, protocol }
 if (require.main === module)
-  fs.writeFileSync(path.join(__dirname, 'roster.json'), JSON.stringify(module.exports, null, 2) + '\n')
+  fs.writeFileSync(path.join(__dirname, 'roster.json'), JSON.stringify(racers, null, 2) + '\n')

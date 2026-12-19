@@ -28,5 +28,20 @@
     "id": 5,
     "name": "Kuji",
     "power": "tax"
+  },
+  {
+    "id": 6,
+    "name": "Cabreira",
+    "power": "sonic"
+  },
+  {
+    "id": 7,
+    "name": "Livia",
+    "power": "cheddar"
+  },
+  {
+    "id": 8,
+    "name": "Paulo Flasmo",
+    "power": "rift"
   }
 ]

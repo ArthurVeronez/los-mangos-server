@@ -8,7 +8,7 @@ const send = (type, fields = {}) => {
 }
 let round, id, timer, startTimer, closeTimer, source, received = 0, chosen = false
 const timeout = setTimeout(() => ws.close(), 180000)
-ws.on('open', () => send(hosting ? 'create_room' : 'join_room', { code, nick: 'Luna', racer: 1 }))
+ws.on('open', () => send(hosting ? 'create_room' : 'join_room', { protocol: '0.5', code, nick: 'Luna', racer: 1 }))
 ws.on('message', bytes => {
   const m = JSON.parse(bytes)
   if (m.type !== 'snapshot') console.log(m.type, JSON.stringify(m).slice(0, 300))

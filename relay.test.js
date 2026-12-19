@@ -14,7 +14,7 @@ async function fixture(t) {
     server.close()
   })
   const health = () => fetch('http://' + address + '/health').then(res => res.json())
-  assert.deepEqual(await health(), { ok: true, rooms: 0 })
+  assert.deepEqual(await health(), { ok: true, protocol: '0.5', rooms: 0 })
   async function connect(nick) {
     const p = new WebSocket('ws://' + address)
     sockets.push(p)
@@ -26,7 +26,7 @@ async function fixture(t) {
       assert.equal(msg.type, type)
       return msg
     }
-    p.write = (type, attrs = {}) => p.send(JSON.stringify({ type, nick, ...attrs }))
+    p.write = (type, attrs = {}) => p.send(JSON.stringify({ type, protocol: '0.5', nick, ...attrs }))
     await once(p, 'open')
     return p
   }
@@ -81,7 +81,7 @@ test('sala, limites, autoridade, snapshots, revanche e desconexão', { timeout: 
   a.write('snapshot', { round, frame, bots })
   assert.deepEqual((await b.read('snapshot')).bots, bots)
   assert.equal(bots.length, 6)
-  assert.equal(new Set(grid.map(g => g.racer)).size, 6)
+  assert.equal(new Set(grid.map(g => g.racer)).size, 8)
   e.write('ping', { time: 10 })
   await e.read('pong')
   a.write('cube', { round, id: other, slot: 0, item: 'flight' })
@@ -118,7 +118,7 @@ test('sala, limites, autoridade, snapshots, revanche e desconexão', { timeout: 
   assert.equal((await health()).rooms, 0)
 })
 
-test('oito humanos, escolhas exclusivas, bots e poderes de 0.4', { timeout: 6000 }, async t => {
+test('oito humanos, escolhas exclusivas, bots e poderes de 0.5', { timeout: 6000 }, async t => {
   const { connect } = await fixture(t)
   const peers = await Promise.all(Array.from({ length: 8 }, (_, i) => connect('P' + i)))
   const [host, guest] = peers
@@ -148,30 +148,24 @@ test('oito humanos, escolhas exclusivas, bots e poderes de 0.4', { timeout: 6000
   assert.match((await guest.read('notice')).message, /escolhido/)
   host.write('start')
   const [start] = await all('start')
-  assert.equal(start.grid.length, 6)
-  assert.equal(new Set(start.grid.map(g => g.racer)).size, 6)
+  assert.equal(start.grid.length, 8)
+  assert.equal(new Set(start.grid.map(g => g.racer)).size, 8)
   host.write('results', { round: start.round, times: start.grid.map(g => [g.id, 99, 3800]) })
   await guest.read('results')
   host.write('return_lobby', { round: start.round })
   await all('room')
-  for (let i = 2; i < 6; i++) {
+  for (let i = 2; i < 8; i++) {
     peers[i].write('join_room', { code, racer: 4 })
     count++
     const [lobby] = await all('room')
     assert.equal(new Set(lobby.players.map(g => g.racer)).size, count)
     await peers[i].read('notice')
   }
-  peers[6].write('join_room', { code })
-  assert.match((await peers[6].read('error')).message, /seis/)
+  const ninth = await connect('P8')
+  ninth.write('join_room', { code })
+  assert.match((await ninth.read('error')).message, /cheia/)
   host.write('allow_duplicates', { allow_duplicates: true })
   assert.ok((await all('room')).every(m => m.allow_duplicates))
-  for (let i = 6; i < 8; i++) {
-    peers[i].write('join_room', { code, racer: 4 })
-    count++
-    await all('room')
-    host.write('allow_duplicates', { allow_duplicates: false })
-    assert.match((await host.read('notice')).message, /mais de 6/)
-  }
   host.write('start')
   const [{ grid, round }] = await all('start')
   assert.equal(grid.length, 8)
@@ -205,8 +199,11 @@ test('oito humanos, escolhas exclusivas, bots e poderes de 0.4', { timeout: 6000
 })
 
 test('catálogo distribuído corresponde aos RacerData', () => {
-  assert.deepEqual(require('./catalog'), require('./roster.json'))
-  assert.equal(require('./catalog').length, 6)
+  const { racers, tracks, protocol } = require('./catalog')
+  assert.deepEqual(racers, require('./roster.json'))
+  assert.deepEqual(racers.map(r => r.power), ['giant','gas','flight','sugar','oil','tax','sonic','cheddar','rift'])
+  assert.deepEqual(tracks, ['lua_europa', 'cidade_alagada', 'andares_isaac'])
+  assert.equal(protocol, '0.5')
 })
 
 test('seleção dos dois lados, troca de pista, disparos e defesa', { timeout: 6000 }, async t => {
@@ -223,7 +220,7 @@ test('seleção dos dois lados, troca de pista, disparos e defesa', { timeout: 6
   replay.host = await host.read('room')
   const peers = [host, guest]
   for (const [index, p] of peers.entries()) {
-    for (let racer = 0; racer < 6; racer++) {
+    for (let racer = 0; racer < 9; racer++) {
       p.write('choose', { racer })
       for (const listener of peers) {
         const packet = await listener.read('room')
@@ -244,7 +241,7 @@ test('seleção dos dois lados, troca de pista, disparos e defesa', { timeout: 6
   guest.write('ping', { time: 7 })
   await guest.read('pong')
   host.write('track', { track_id: 'inexistente' })
-  for (const id of ['cidade_alagada', 'lua_europa', 'cidade_alagada']) {
+  for (const id of ['cidade_alagada', 'andares_isaac', 'lua_europa', 'cidade_alagada']) {
     host.write('track', { track_id: id })
     const pair = await Promise.all(peers.map(listener => listener.read('room')))
     for (const packet of pair) assert.equal(packet.track_id, id)
@@ -282,6 +279,68 @@ test('seleção dos dois lados, troca de pista, disparos e defesa', { timeout: 6
     const fs = require('node:fs')
     const path = require('node:path')
     const data = JSON.stringify(replay, (k, v) => k === 'at' ? 0 : k === 'code' ? 'MNGO' : v)
-    fs.writeFileSync(path.resolve(__dirname, '../tests/relay_04.json'), data + '\n')
+    fs.writeFileSync(path.resolve(__dirname, '../tests/relay_05.json'), data + '\n')
   }
+})
+
+test('protocolo 0.5, Isaac, poderes, campos, setores e chegada em ordem', { timeout: 6000 }, async t => {
+  const { connect } = await fixture(t)
+  const host = await connect('Jo')
+  const guest = await connect('Ana')
+  host.write('create_room', { protocol: '0.4' })
+  assert.match((await host.read('error')).message, /incompatível/)
+  host.write('create_room', { racer: 8, track_id: 'andares_isaac' })
+  const { code, self: id, protocol, roster_size } = await host.read('room')
+  assert.equal(protocol, '0.5')
+  assert.equal(roster_size, 9)
+  guest.write('join_room', { code, protocol: '0.4' })
+  await guest.read('error')
+  guest.write('join_room', { code, racer: 7 })
+  await host.read('room')
+  const { self: other } = await guest.read('room')
+  host.write('start')
+  const { round, grid } = await host.read('start')
+  const start = await guest.read('start')
+  assert.equal(start.track_id, 'andares_isaac')
+  assert.equal(start.protocol, '0.5')
+  assert.equal(grid.length, 8)
+  const verify = async (type, attrs) => {
+    host.write(type, { round, ...attrs })
+    assert.deepEqual(await guest.read(type), { type, ...attrs })
+  }
+  const point = [1, -42, 5]
+  const pose = [...point, 0, 1, 0]
+  const route = [912, 1, 908, 1]
+  guest.write('sector', { round, id, sector: 2 })
+  guest.write('finish', { round, id, seconds: 1 })
+  guest.write('use', { round })
+  await host.read('use')
+  host.write('sector', { round, id, sector: 3 })
+  host.write('finish', { round, id, seconds: 2 })
+  host.write('power', { round, id, item: 'cheddar', field: 1, pose: [0], route })
+  host.write('power', { round, id, item: 'magnet', field: 1, targets: [id] })
+  await verify('power', { id, item: 'sonic' })
+  await verify('power', { id, item: 'rift', field: 1 })
+  await verify('sector', { id, sector: 2 })
+  host.write('sector', { round, id, sector: 2 })
+  let field = 1
+  for (const item of ['cheddar', 'trap', 'bomb']) {
+    await verify('cube', { id: other, slot: 69, item })
+    await verify('power', { id: other, item, field: ++field, pose, route })
+    if (item !== 'cheddar') {
+      await verify('field_end', { field, point })
+      host.write('field_end', { round, field, point })
+    }
+  }
+  await verify('power', { id, field: ++field, item: 'magnet', targets: [other] })
+  await verify('power', { id, field: ++field, item: 'lightning', targets: [other, -1, -2] })
+  for (const kind of ['drain','trap','shock','sticky','block'])
+    await verify('effect', { id, kind })
+  for (const kind of ['blast','sonic'])
+    await verify('effect', { id, kind, x: 0, z: 1 })
+  await verify('effect', { id, kind: 'draft_boost', amount: 5 })
+  await verify('sector', { id, sector: 3 })
+  await verify('finish', { id, seconds: 68.5 })
+  host.write('finish', { round, id, seconds: 70 })
+  await verify('results', { times: grid.map((g, i) => [g.id, 68.5 + i, 2290]) })
 })
