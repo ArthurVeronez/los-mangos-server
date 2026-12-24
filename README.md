@@ -1,4 +1,4 @@
-# Los MANGOS Racing · Relay 0.5
+# Los MANGOS Racing · Relay 0.6.0 (protocolo 0.6)
 
 O servidor aceita até oito pilotos por sala e usa uma única porta HTTP e WebSocket. Os códigos são temporários. Reiniciar o serviço encerra as salas.
 
@@ -54,14 +54,22 @@ Para o teste integrado local, escolha `ws://127.0.0.1:8080` em **Avançado → S
 
 O cliente de teste usa a variável RELAY ou o endereço local padrão. É uma simulação curta da reta, sem física própria. Pare o jogo pelo MCP e encerre os terminais com Ctrl+C assim que terminar. O servidor não possui contas ou proteção contra trapaças de movimento. O código da sala permite acesso a quem o conhecer.
 
-## Atualização para o protocolo 0.5
+## Atualização para o protocolo 0.6
 
 O relay lê o índice, o nome e a habilidade de cada recurso em `../data/racers/`. Na distribuição independente, usa `roster.json`. Após mudar o elenco, execute `node catalog.js` dentro de `server/` no projeto completo e depois `npm test`. Inclua o manifesto e `catalog.js` na publicação.
 
-O cliente envia `protocol` com o texto `0.5` em `create_room` e `join_room`. As respostas `room` e `start` confirmam a versão. As mensagens `room` incluem `roster_size`, `allow_duplicates` e `track_id`. Somente o anfitrião pode alterar a regra de pilotos ou enviar `track`. A mensagem `start` confirma `lua_europa`, `cidade_alagada` ou `andares_isaac` para toda a sala. Ao desativar repetidos, a primeira escolha é mantida e as cópias recebem pilotos livres. Na descida, o anfitrião envia `sector` por piloto em ordem (2 e 3) e só então `finish`. O Relay descarta repetições.
+O cliente envia `protocol` com o texto `0.6` em `create_room` e `join_room`. As respostas `room` e `start` confirmam a versão. As mensagens `room` incluem `roster_size`, `allow_duplicates` e `track_id`. Somente o anfitrião pode alterar a regra de pilotos ou enviar `track`. A mensagem `start` confirma `lua_europa`, `cidade_alagada` ou `andares_isaac` para toda a sala. Ao desativar repetidos, a primeira escolha é mantida e as cópias recebem pilotos livres. Na descida, o anfitrião envia `sector` por piloto em ordem (2 e 3) e só então `finish`. O Relay descarta repetições.
 
-Cada cliente envia 15 snapshots por segundo. O quadro de 17 campos termina com a duração restante do salto na rampa. Só o anfitrião envia os bots e decide o resultado dos itens. Um convidado pede a ativação com `use`. A mensagem `power` traz o alvo e a chave do míssil ou o saldo do turbo triplo. Os eventos `effect` resolvem impacto, bloqueio, erro de alvo, EMP e Taxxad. O evento `slick` cria a poça com uma pose e a remove pela chave. O consumo do escudo é sincronizado separadamente, mesmo em caso de óleo.
+O cliente 0.6.0 envia 20 amostras por segundo no passo de física e inclui `sent_at` no relógio do relay. O relay usa o horário de recebimento quando o carimbo está fora da janela aceita. O cliente interpola os karts remotos 100 ms no passado e limita a extrapolação a 160 ms com amortecimento. O servidor aceita quadros antigos de 16 e 17 campos. A sala anuncia `motion_v2` para receber também quadros de 20 campos com manobra, vácuo e ultra-turbo.
 
-O evento `power` identifica a Onda Sonora e envia o número de campo da Fenda Temporal. Cheddar, armadilha e bomba carregam posição, normal do solo e trajetória. Ímã e relâmpago carregam os alvos. O anfitrião resolve os impactos e o fim antecipado das armadilhas e bombas via `effect` e `field_end`.
+Clientes 0.6.0 enviam `series_v1: true` ao criar ou entrar na sala. A sala criada com essa opção exige o mesmo suporte dos convidados. O anfitrião envia `series` com `cc` (50, 100 ou 150) e `cup` (booleano). Em Corrida Única a pista continua selecionável. Na Copa as três etapas seguem a ordem fixa de `catalog.js`.
 
-Para repetir a verificação sem processos simultâneos, rode `npm test` e aguarde o encerramento. No projeto completo, a variável de ambiente `MANGOS_RECORD=1` ativa também a gravação de `tests/relay_05.json`. O código da sala e o horário de largada são normalizados. Depois execute a cena `res://tests/arcade_04.tscn` no Godot AI MCP. A cena reproduz a comunicação gravada, testa a pista e encerra a partida.
+O campo `kit` traz os índices de neon, rastro, pintura, buzina e acerto do jogador. O Relay valida os índices, inclui o equipamento em `room` e `start` e escolhe o som de `horn` pelo equipamento. O anfitrião distribui as coletas e perdas em `fruit` e envia `times` e `stats` em `results`. Cada linha de estatísticas contém ID, mangas, segundos de drift, manobras, impactos recebidos, taxas/EMP, acertos, velocidade máxima em m/s e segundos de vácuo. O rastro 5 e a buzina 4 são prêmios da fuga das Kies. Compras, desafios, fantasmas e saldo ficam no dispositivo.
+
+Na Copa o Relay soma 15/12/10/8/6/4/2/1 pontos e informa `scores` em pares de ID e pontos. `stage` vai de 0 a 2. O pódio dura até 15 segundos. O anfitrião pode antecipar a etapa seguinte com `next_heat` ou o retorno com `return_lobby`. Se ele sair durante o pódio, o próximo jogador assume a sala. O código, os jogadores, as escolhas e as regras persistem. A próxima largada incrementa `round` para descartar mensagens atrasadas.
+
+Só o anfitrião envia os bots e decide o resultado dos itens. Um convidado pede a ativação com `use`. A mensagem `power` traz o alvo e a chave do míssil ou o saldo do turbo triplo. Os eventos `effect` resolvem impacto, bloqueio, erro de alvo, EMP e Taxxad. O evento `slick` cria a poça com uma pose e a remove pela chave. O consumo do escudo é sincronizado separadamente, mesmo em caso de óleo.
+
+O evento `power` identifica a Onda Sonora e envia o número de campo da Fenda Temporal. O impacto da Fenda usa o efeito `temporal`. Cheddar, armadilha e bomba carregam posição, normal do solo e trajetória. Ímã e relâmpago carregam os alvos. O anfitrião resolve os impactos e o fim antecipado das armadilhas e bombas via `effect` e `field_end`.
+
+Para repetir a verificação sem processos simultâneos, rode `npm test` e aguarde o encerramento. No projeto completo, a variável de ambiente `MANGOS_RECORD=1` ativa também a gravação de `tests/relay_05.json`. O código da sala e o horário de largada são normalizados. Depois execute a cena `res://tests/arcade_06a.tscn` no Godot AI MCP. A cena reproduz a comunicação gravada, testa a pista e encerra a partida.

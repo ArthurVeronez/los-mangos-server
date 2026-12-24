@@ -1,47 +1,55 @@
-[
-  {
-    "id": 0,
-    "name": "BIG",
-    "power": "giant"
-  },
-  {
-    "id": 1,
-    "name": "Miguelleao2021",
-    "power": "gas"
-  },
-  {
-    "id": 2,
-    "name": "Yank",
-    "power": "flight"
-  },
-  {
-    "id": 3,
-    "name": "Paul Blart",
-    "power": "sugar"
-  },
-  {
-    "id": 4,
-    "name": "Jacob",
-    "power": "oil"
-  },
-  {
-    "id": 5,
-    "name": "Kuji",
-    "power": "tax"
-  },
-  {
-    "id": 6,
-    "name": "Cabreira",
-    "power": "sonic"
-  },
-  {
-    "id": 7,
-    "name": "Livia",
-    "power": "cheddar"
-  },
-  {
-    "id": 8,
-    "name": "Paulo Flasmo",
-    "power": "rift"
-  }
-]
+{
+  "protocol": "0.6",
+  "tracks": [
+    "lua_europa",
+    "cidade_alagada",
+    "andares_isaac"
+  ],
+  "racers": [
+    {
+      "id": 0,
+      "name": "BIG",
+      "power": "giant"
+    },
+    {
+      "id": 1,
+      "name": "Miguelleao2021",
+      "power": "gas"
+    },
+    {
+      "id": 2,
+      "name": "Yank",
+      "power": "flight"
+    },
+    {
+      "id": 3,
+      "name": "Paul Blart",
+      "power": "sugar"
+    },
+    {
+      "id": 4,
+      "name": "Jacob",
+      "power": "oil"
+    },
+    {
+      "id": 5,
+      "name": "Kuji",
+      "power": "tax"
+    },
+    {
+      "id": 6,
+      "name": "Cabreira",
+      "power": "sonic"
+    },
+    {
+      "id": 7,
+      "name": "Livia",
+      "power": "cheddar"
+    },
+    {
+      "id": 8,
+      "name": "Paulo Flasmo",
+      "power": "rift"
+    }
+  ]
+}
