@@ -3,7 +3,10 @@
   "tracks": [
     "lua_europa",
     "cidade_alagada",
-    "andares_isaac"
+    "andares_isaac",
+    "mega_shopping",
+    "templo_dos_mangos",
+    "expresso_das_nuvens"
   ],
   "racers": [
     {
@@ -50,6 +53,31 @@
       "id": 8,
       "name": "Paulo Flasmo",
       "power": "rift"
+    },
+    {
+      "id": 9,
+      "name": "Tiago",
+      "power": "tiago_boost"
+    },
+    {
+      "id": 10,
+      "name": "Mobius",
+      "power": "belly_ache"
+    },
+    {
+      "id": 11,
+      "name": "Yuri",
+      "power": "slap_glove"
+    },
+    {
+      "id": 12,
+      "name": "Caius",
+      "power": "arcane_glide"
+    },
+    {
+      "id": 13,
+      "name": "Dredk",
+      "power": "sprint_burst"
     }
   ]
 }

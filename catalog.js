@@ -18,8 +18,12 @@ function readCatalog() {
   return pilots
 }
 const racers = readCatalog()
-const tracks = ['lua_europa', 'cidade_alagada', 'andares_isaac']
+const cups = [
+  ['lua_europa', 'cidade_alagada', 'andares_isaac'],
+  ['mega_shopping', 'templo_dos_mangos', 'expresso_das_nuvens'],
+]
+const tracks = cups.flat()
 const protocol = '0.6'
-module.exports = { racers, tracks, protocol }
+module.exports = { racers, tracks, cups, protocol }
 if (require.main === module)
   fs.writeFileSync(path.join(__dirname, 'roster.json'), JSON.stringify({ protocol, tracks, racers }, null, 2) + '\n')

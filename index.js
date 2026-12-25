@@ -9,9 +9,9 @@ const choices = [7, 6, 4, 5, 3]
 const validKit = kit => Array.isArray(kit) && kit.length === choices.length &&
   kit.every((v, i) => Number.isInteger(v) && v >= 0 && v < choices[i])
 const driver = ({ id, nick, racer, kit, team, vote }) => ({ id, nick, racer, kit, team, vote: vote || null })
-const rules = r => ({ series_v1: r.series, cc: r.cc, cup: r.cup, stage: r.stage, teams: r.teams, knockout: r.knockout })
+const rules = r => ({ series_v1: r.series, cc: r.cc, cup: r.cup, cup_index: r.cup_index, stage: r.stage, teams: r.teams, knockout: r.knockout })
 const QUICK_CHAT_COUNT = 6
-const { racers: catalog, tracks, protocol } = require('./catalog')
+const { racers: catalog, tracks, cups, protocol } = require('./catalog')
 const racers = catalog.map(p => p.name)
 const powers = ['', ...catalog.map(p => p.power), 'nitro', 'shield', 'missile', 'emp', 'triple',
   'trap', 'bomb', 'magnet', 'lightning']
@@ -76,7 +76,7 @@ function createRelay({ podiumMs = 15000 } = {}) {
     r.grid = grid
     let roulette = null
     if (r.cup) {
-      r.track_id = tracks[r.stage]
+      r.track_id = cups[r.cup_index][r.stage]
     } else if (r.vote_mode) {
       const votes = [...r.peers].filter(peer => peer.vote && tracks.includes(peer.vote.track_id)).map(peer => ({
         id: peer.id, nick: peer.nick, track_id: peer.vote.track_id, weather: peer.vote.weather || 0
@@ -112,7 +112,7 @@ function createRelay({ podiumMs = 15000 } = {}) {
     room.stage = 0
     room.points.clear()
     room.grid = []
-    if (room.cup) room.track_id = tracks[0]
+    if (room.cup) room.track_id = cups[room.cup_index][0]
     for (const peer of room.peers) peer.vote = null
     for (const field of ['fields', 'sectors', 'slicks', 'bots', 'startAt', 'lastField', 'podiumTimer']) delete room[field]
     lobby(room)
@@ -156,7 +156,7 @@ function createRelay({ podiumMs = 15000 } = {}) {
         let code
         do { code = Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join('') } while (rooms.has(code))
         room = { code, host: p, phase: 'lobby', fill: true, allow_duplicates: true,
-          series: m.series_v1 === true, cup: false, stage: 0, cc: 100, teams: false, knockout: false,
+          series: m.series_v1 === true, cup: false, cup_index: 0, stage: 0, cc: 100, teams: false, knockout: false,
           vote_mode: false, weather: 0, points: new Map(), grid: [],
           track_id: tracks.includes(m.track_id) ? m.track_id : tracks[0], peers: new Set(), round: 0 }
         rooms.set(code, room)
@@ -198,8 +198,9 @@ function createRelay({ podiumMs = 15000 } = {}) {
       if (r.series && host && m.type === 'series' && [50, 100, 150].includes(m.cc) && typeof m.cup === 'boolean') {
         r.cup = m.cup
         r.cc = m.cc
+        if (Number.isInteger(m.cup_index) && m.cup_index >= 0 && m.cup_index < cups.length) r.cup_index = m.cup_index
         if (typeof m.knockout === 'boolean') r.knockout = m.knockout
-        if (r.cup) { r.knockout = false; r.vote_mode = false; r.track_id = tracks[0] }
+        if (r.cup) { r.knockout = false; r.vote_mode = false; r.track_id = cups[r.cup_index][0] }
         if (r.knockout) r.teams = false
         if (typeof m.teams === 'boolean' && !r.knockout) r.teams = m.teams
       } else if (host && m.type === 'knockout' && typeof m.knockout === 'boolean') {
@@ -289,7 +290,9 @@ function createRelay({ podiumMs = 15000 } = {}) {
           m.pose.length !== 6 || !m.pose.every(n => Number.isFinite(n) && Math.abs(n) <= 1e5) ||
           m.pose[4] < 0.5 || !participant(m.id)) return
       r.slicks.add(m.key)
-      return broadcast(r, { type: 'slick', key: m.key, id: m.id, pose: m.pose }, p)
+      const slickEvt = { type: 'slick', key: m.key, id: m.id, pose: m.pose }
+      if (m.style === 'poop') slickEvt.style = 'poop'
+      return broadcast(r, slickEvt, p)
     }
     // Only the host owns pickups, collisions, finish times and results.
     if (m.type === 'sector' && r.track_id === 'andares_isaac' && participant(m.id) &&
@@ -320,10 +323,17 @@ function createRelay({ podiumMs = 15000 } = {}) {
         }
         event.field = r.lastField = m.field
       }
-      if (m.item === 'missile') {
+      if (m.item === 'missile' || m.item === 'arcane_glide') {
         if (!Number.isSafeInteger(m.key) || m.key <= 0) return
         event.key = m.key
         event.target = participant(m.target) && m.target !== m.id ? m.target : 0
+      }
+      if (m.item === 'slap_glove' && [-1, 0, 1].includes(m.side)) {
+        event.side = m.side
+      }
+      if (m.item === 'sprint_burst' && vector(m.from, 3) && vector(m.to, 3)) {
+        event.from = m.from
+        event.to = m.to
       }
       if (m.item === 'triple') {
         if (![0, 1, 2].includes(m.charges)) return
@@ -331,9 +341,9 @@ function createRelay({ podiumMs = 15000 } = {}) {
       }
       return broadcast(r, event, p)
     }
-    if (m.type === 'effect' && ['tax', 'emp', 'impact', 'block', 'miss', 'sonic', 'sticky', 'shock', 'trap', 'blast', 'drain', 'draft_boost', 'temporal'].includes(m.kind)) {
+    if (m.type === 'effect' && ['tax', 'emp', 'impact', 'block', 'miss', 'sonic', 'sticky', 'shock', 'trap', 'blast', 'drain', 'draft_boost', 'temporal', 'belly', 'slap', 'arcane'].includes(m.kind)) {
       if (m.kind !== 'miss' && !participant(m.id)) return
-      const push = ['emp', 'sonic', 'blast', 'temporal'].includes(m.kind)
+      const push = ['emp', 'sonic', 'blast', 'temporal', 'belly', 'slap'].includes(m.kind)
       if (push && ![m.x, m.z].every(v => Number.isFinite(v) && Math.abs(v) <= 1.001)) return
       const event = { type: 'effect', kind: m.kind, id: m.kind === 'miss' ? 0 : m.id }
       if (m.kind === 'draft_boost') {

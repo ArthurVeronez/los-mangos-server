@@ -201,9 +201,9 @@ test('oito humanos, escolhas exclusivas, bots e poderes de 0.6', { timeout: 6000
 test('catálogo distribuído corresponde aos RacerData', () => {
   const { racers, tracks, protocol } = require('./catalog')
   assert.deepEqual({ protocol, tracks, racers }, require('./roster.json'))
-  assert.equal(racers.length, 9)
-  assert.deepEqual(racers.map(r => r.power), ['giant','gas','flight','sugar','oil','tax','sonic','cheddar','rift'])
-  assert.deepEqual(tracks, ['lua_europa', 'cidade_alagada', 'andares_isaac'])
+  assert.equal(racers.length, 14)
+  assert.deepEqual(racers.map(r => r.power), ['giant','gas','flight','sugar','oil','tax','sonic','cheddar','rift','tiago_boost','belly_ache','slap_glove','arcane_glide','sprint_burst'])
+  assert.deepEqual(tracks, ['lua_europa', 'cidade_alagada', 'andares_isaac', 'mega_shopping', 'templo_dos_mangos', 'expresso_das_nuvens'])
   assert.equal(protocol, '0.6')
 })
 
@@ -293,7 +293,7 @@ test('protocolo 0.6, Isaac, poderes, campos, setores e chegada em ordem', { time
   host.write('create_room', { racer: 8, track_id: 'andares_isaac' })
   const { code, self: id, protocol, roster_size } = await host.read('room')
   assert.equal(protocol, '0.6')
-  assert.equal(roster_size, 9)
+  assert.equal(roster_size, 14)
   guest.write('join_room', { code, protocol: '0.5' })
   await guest.read('error')
   guest.write('join_room', { code, racer: 7 })
@@ -621,4 +621,99 @@ test('eliminatória, votação de pista com roleta e frases rápidas no lobby', 
   assert.equal(ret.knockout, true)
   assert.equal(ret.players[0].vote, null)
   assert.equal(ret.players[1].vote, null)
+})
+
+test('sincronização das 5 novas habilidades exclusivas (Tiago, Mobius, Yuri, Caius, Dredk)', { timeout: 6000 }, async t => {
+  const { connect } = await fixture(t)
+  const a = await connect('Host')
+  const b = await connect('Convidado')
+  a.write('create_room', { series_v1: true, racer: 9 })
+  const r0 = await a.read('room')
+  b.write('join_room', { code: r0.code, series_v1: true, racer: 12 })
+  const both = type => Promise.all([a.read(type), b.read(type)])
+  await both('room')
+  a.write('start')
+  const [sA] = await both('start')
+  const { round } = sA
+  const hostId = r0.self
+  const guestId = sA.grid.find(g => g.id > 0 && g.id !== hostId).id
+
+  // 1. Tiago: Jato Cruzmaltino + obstáculo escorregadio estilo 'poop'.
+  a.write('power', { round, id: hostId, item: 'tiago_boost' })
+  assert.equal((await b.read('power')).item, 'tiago_boost')
+  a.write('slick', { round, key: 1, id: hostId, pose: [1, 0, -5, 0, 1, 0], style: 'poop' })
+  assert.equal((await b.read('slick')).style, 'poop')
+
+  // 2. Mobius: Dor na Barriga + efeito 'belly' com push.
+  a.write('power', { round, id: hostId, item: 'belly_ache' })
+  assert.equal((await b.read('power')).item, 'belly_ache')
+  a.write('effect', { round, id: guestId, kind: 'belly', x: 0.8, z: -0.6 })
+  assert.equal((await b.read('effect')).kind, 'belly')
+
+  // 3. Yuri: Tapão de Slap Battles com lado + efeito 'slap'.
+  a.write('power', { round, id: hostId, item: 'slap_glove', side: 1 })
+  assert.equal((await b.read('power')).side, 1)
+  a.write('effect', { round, id: guestId, kind: 'slap', x: 1, z: 0 })
+  assert.equal((await b.read('effect')).kind, 'slap')
+
+  // 4. Caius: Feitiço Teleguiado (key + target) + impacto 'arcane'.
+  a.write('power', { round, id: guestId, item: 'arcane_glide', key: 7, target: hostId })
+  const spell = await b.read('power')
+  assert.equal(spell.target, hostId)
+  a.write('effect', { round, id: hostId, kind: 'arcane', key: 7 })
+  assert.equal((await b.read('effect')).kind, 'arcane')
+
+  // 5. Dredk: Ping Alto com vetores from/to.
+  a.write('power', { round, id: hostId, item: 'sprint_burst', from: [0, 0, -10], to: [0, 0, -44] })
+  const tp = await b.read('power')
+  assert.deepEqual(tp.to, [0, 0, -44])
+})
+
+test('Copa 2: seleção de Copa 2, avanço pelas 3 novas pistas e votação', { timeout: 6000 }, async t => {
+  const { connect } = await fixture(t)
+  const a = await connect('Host')
+  const b = await connect('Convidado')
+  a.write('create_room', { series_v1: true, racer: 9, track_id: 'mega_shopping' })
+  const r0 = await a.read('room')
+  assert.equal(r0.track_id, 'mega_shopping')
+  b.write('join_room', { code: r0.code, series_v1: true, racer: 10 })
+  const both = type => Promise.all([a.read(type), b.read(type)])
+  await both('room')
+
+  // Ativar Copa 2 (cup_index = 1) -> 3 etapas: mega_shopping -> templo_dos_mangos -> expresso_das_nuvens.
+  a.write('series', { cup: true, cup_index: 1, cc: 150, knockout: false })
+  const [rc] = await both('room')
+  assert.equal(rc.cup, true)
+  assert.equal(rc.cup_index, 1)
+  assert.equal(rc.track_id, 'mega_shopping')
+
+  a.write('start')
+  const expected = ['mega_shopping', 'templo_dos_mangos', 'expresso_das_nuvens']
+  for (let stage = 0; stage < 3; stage++) {
+    const [st] = await both('start')
+    assert.equal(st.stage, stage)
+    assert.equal(st.cup_index, 1)
+    assert.equal(st.track_id, expected[stage])
+    a.write('results', { round: st.round, times: st.grid.map((g, i) => [g.id, 60 + i, 2000]) })
+    await both('results')
+    if (stage < 2) a.write('next_heat', { round: st.round })
+    else a.write('return_lobby', { round: st.round })
+  }
+  const [back] = await both('room')
+  assert.equal(back.cup_index, 1)
+  assert.equal(back.track_id, 'mega_shopping')
+
+  // Voltar para Corrida Única e testar votação em pistas da Copa 2.
+  a.write('series', { cup: false, cup_index: 1, cc: 100, knockout: false })
+  await both('room')
+  a.write('vote_mode', { vote_mode: true })
+  await both('room')
+  a.write('vote', { track_id: 'templo_dos_mangos', weather: 1 })
+  await both('room')
+  b.write('vote', { track_id: 'expresso_das_nuvens', weather: 0 })
+  await both('room')
+  a.write('start')
+  const [vs] = await both('start')
+  assert.ok(['templo_dos_mangos', 'expresso_das_nuvens'].includes(vs.track_id))
+  assert.equal(vs.roulette.entries.length, 2)
 })
